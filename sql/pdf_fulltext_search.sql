@@ -11,3 +11,6 @@ ON public.version_rapport USING GIN (extracted_text_tsv);
 
 CREATE INDEX IF NOT EXISTS idx_version_rapport_id_rapport_num_desc
 ON public.version_rapport (id_rapport, numero_version DESC, id_version DESC);
+
+CREATE INDEX IF NOT EXISTS idx_version_rapport_extraction_status
+ON public.version_rapport (extraction_status, extracted_at DESC);

@@ -165,6 +165,13 @@
                           {{ r.type_rapport || "—" }}
                           <span v-if="r.entreprise?.nom"> • {{ r.entreprise.nom }}</span>
                         </div>
+                        <div v-if="r.search?.snippet" class="searchSnippet">{{ r.search.snippet }}</div>
+                        <div v-if="r.search?.reason" class="searchReason">{{ r.search.reason }}</div>
+                        <div v-if="r.search?.relevance_label" class="searchMetaLine">
+                          <span class="searchBadge">{{ r.search.relevance_label }}</span>
+                          <span v-if="r.search?.scores?.final">Score: {{ Number(r.search.scores.final).toFixed(1) }}</span>
+                          <span v-if="r.search?.pages?.length">Pages: {{ r.search.pages.join(', ') }}</span>
+                        </div>
                       </div>
                     </td>
                     <td>
@@ -1477,4 +1484,9 @@ watch(
 .dRow:first-child{ border-top:none; padding-top:0; }
 .dKey{ opacity:.75; font-size:12px; }
 .dVal{ font-size:13px; }
-</style>
+.searchSnippet{margin-top:8px;font-size:13px;line-height:1.45;color:#334155;background:rgba(148,163,184,.10);padding:8px 10px;border-radius:12px}
+.searchReason{margin-top:6px;font-size:12px;line-height:1.45;color:#475569}
+.searchMetaLine{margin-top:8px;display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:#1e3a8a}
+.searchBadge{display:inline-flex;align-items:center;padding:4px 8px;border-radius:999px;background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.18);font-weight:800}</style>
+
+

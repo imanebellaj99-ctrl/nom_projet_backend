@@ -1,5 +1,5 @@
 const pool = require("../db");
-const { rankRapportRowsHybrid } = require('./rapportSearch.service');
+const { searchRapportsHybrid } = require('./rapportSearch.service');
 
 // --- small helpers (same spirit as admin.service) ---
 // Cache columns lookups (information_schema) to avoid repeated queries.
@@ -309,28 +309,20 @@ async function listEncadrantRapports({
   });
 
   if (qq) {
-    const sql = `
-      SELECT ${select.join(", ")}
-      FROM public.rapport r
-      ${joins.join("\n")}
-      WHERE ${where.join(" AND ")}
-      ORDER BY r.updated_at DESC, r.id_rapport DESC
-    `;
-    const { rows } = await pool.query(sql, params);
-    const ranked = await rankRapportRowsHybrid({
-      rows,
-      query: qq,
-      role: 'ENCADRANT',
+    return searchRapportsHybrid({
+      role: "ENCADRANT",
       userId: encadrantId,
+      query: qq,
       limit: safeLimit,
       offset: safeOffset,
+      filters: {
+        statut,
+        annee,
+        sujet,
+        etudiant: etq,
+        entreprise: enq,
+      },
     });
-    return {
-      items: ranked.rows.map(({ row }) => normalizeRapport(row)),
-      total: ranked.total,
-      searchMode: ranked.searchMode,
-      ai: ranked.ai,
-    };
   }
 
   params.push(safeLimit);
@@ -531,3 +523,5 @@ module.exports = {
   markNotifRead,
   markAllNotifsRead,
 };
+
+

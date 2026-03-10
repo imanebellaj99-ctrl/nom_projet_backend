@@ -117,8 +117,14 @@
  <div class="muted" style="margin-top:4px">
  {{ r.type_rapport }} â€¢ Format: {{ r.format_academique }}
  </div>
- <div v-if="r.match?.snippet_text" class="searchSnippet">{{ r.match.snippet_text }}</div>
- <div v-if="r.match?.pages?.length" class="searchPages">Pages trouvÃ©es : {{ r.match.pages.join(', ') }}</div>
+ <div v-if="r.search?.snippet" class="searchSnippet">{{ r.search.snippet }}</div>
+ <div v-if="r.search?.pages?.length" class="searchPages">Pages trouvÃ©es : {{ r.search.pages.join(', ') }}</div>
+ <div v-if="r.search?.reason" class="searchReason">{{ r.search.reason }}</div>
+ <div v-if="r.search?.relevance_label" class="searchMetaLine">
+ <span class="searchBadge">{{ r.search.relevance_label }}</span>
+ <span v-if="r.search?.scores?.final">Score: {{ Number(r.search.scores.final).toFixed(1) }}</span>
+ <span v-if="r.search?.extraction_fallback">Fallback métadonnées</span>
+ </div>
  </td>
  <td>
  {{ r.encadrant?.prenom }} {{ r.encadrant?.nom }}
@@ -2036,4 +2042,8 @@ watch(tab, (t) => {
 .uploadActions{ display:flex; gap:10px; flex-wrap:wrap; }
 
 .searchBanner{margin-bottom:14px;padding:12px 14px;border:1px solid rgba(86,123,255,.2);background:rgba(86,123,255,.08);border-radius:16px;font-weight:700;color:#1f2a44}.searchSnippet{margin-top:8px;font-size:13px;line-height:1.45;color:#334155;background:rgba(148,163,184,.10);padding:8px 10px;border-radius:12px}.searchPages{margin-top:6px;font-size:12px;font-weight:700;color:#2563eb}
-</style>
+.searchReason{margin-top:6px;font-size:12px;line-height:1.45;color:#475569}
+.searchMetaLine{margin-top:8px;display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:#1e3a8a}
+.searchBadge{display:inline-flex;align-items:center;padding:4px 8px;border-radius:999px;background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.18);font-weight:800}</style>
+
+

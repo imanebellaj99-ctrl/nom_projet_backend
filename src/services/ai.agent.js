@@ -208,4 +208,74 @@ RÃ¨gles:
   return { configured: true, orderedIds, model, note: null };
 }
 
-module.exports = { openRouterChat, openRouterRerankRapports };
+module.exports = { openRouterChat, openRouterRerankRapports, openRouterExpandSearchQuery };
+
+async function openRouterExpandSearchQuery({ query, localAnalysis = null }) {
+  const apiKey = (process.env.OPENROUTER_API_KEY || "").trim();
+  if (!apiKey) {
+    return { configured: false, model: null, note: "OPENROUTER_API_KEY manquante" };
+  }
+
+  const model = process.env.OPENROUTER_MODEL || "openrouter/free";
+  const referer = process.env.OPENROUTER_HTTP_REFERER || process.env.FRONTEND_BASE_URL || "http://localhost:5173";
+  const title = process.env.OPENROUTER_X_TITLE || "PFE-Rapports";
+
+  const system = `Tu améliores une requête de recherche de rapports académiques.
+Retourne UNIQUEMENT un JSON compact avec la forme:
+{"intent":"...","domains":[...],"terms":[...],"expandedTerms":[...],"source":"openrouter"}
+Règles:
+- Pas d'explication hors JSON.
+- expandedTerms = synonymes, concepts proches, termes métier associés.
+- domains = thèmes principaux détectés.
+- terms = termes centraux à conserver.
+- Maximum 12 expandedTerms.`.trim();
+
+  const res = await fetch(OPENROUTER_URL, {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+      "HTTP-Referer": referer,
+      "X-Title": title,
+    },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: JSON.stringify({ query: String(query || "").slice(0, 400), localAnalysis }) },
+      ],
+      temperature: 0.1,
+    }),
+  });
+
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+  if (!res.ok) {
+    return { configured: true, model, note: "Erreur OpenRouter (expansion)" };
+  }
+
+  const rawOut = data?.choices?.[0]?.message?.content ?? "";
+  let parsed = null;
+  try {
+    parsed = JSON.parse(String(rawOut).trim());
+  } catch {
+    const match = String(rawOut).match(/\{[\s\S]*\}/);
+    if (match) {
+      try { parsed = JSON.parse(match[0]); } catch { parsed = null; }
+    }
+  }
+
+  return {
+    configured: true,
+    model,
+    intent: parsed?.intent || null,
+    domains: Array.isArray(parsed?.domains) ? parsed.domains : [],
+    terms: Array.isArray(parsed?.terms) ? parsed.terms : [],
+    expandedTerms: Array.isArray(parsed?.expandedTerms) ? parsed.expandedTerms : [],
+    source: parsed?.source || "openrouter",
+    note: null,
+  };
+}
+
+

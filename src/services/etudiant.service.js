@@ -1,7 +1,18 @@
 const pool = require("../db");
 const fs = require("fs");
 const crypto = require("crypto");
-const { rankRapportRowsHybrid } = require('./rapportSearch.service');
+const { searchRapportsHybrid } = require('./rapportSearch.service');
+const { indexRapportVersionById } = require('./pdfIndex.service');
+
+async function triggerVersionIndexation(versionId) {
+  if (!versionId) return null;
+  try {
+    return await indexRapportVersionById(versionId);
+  } catch (err) {
+    console.error('[pdf-index] Indexation auto echouee pour la version', versionId, err?.message || err);
+    return null;
+  }
+}
 
 /**
  * Liste des encadrants (pour que l'étudiant choisisse un encadrant lors du dépôt).
@@ -50,90 +61,13 @@ async function listMyRapports({ etudiantId, q = "", limit = 20, offset = 0 }) {
   const safeOffset = Math.max(Number(offset) || 0, 0);
 
   if (qq) {
-    const { rows } = await pool.query(
-      `SELECT
-        r.id_rapport AS id,
-        r.id_rapport,
-        r.titre,
-        r.type_rapport,
-        r.format_academique,
-        r.resume,
-        r.sujet,
-        r.mots_cles,
-        r.date_depot,
-        r.updated_at,
-        r.statut_rapport,
-        r.feedback_encadrant,
-        r.id_encadrant,
-        e.nom_encadrant AS encadrant_nom,
-        e.prenom_encadrant AS encadrant_prenom,
-        e.type_encadrant AS encadrant_type,
-        v.id_version AS latest_version_id,
-        v.numero_version AS latest_version_num,
-        v.date_version AS latest_version_date,
-        v.fichier_path AS latest_file_path,
-        v.original_filename AS latest_original_filename,
-        v.mime_type AS latest_mime,
-        v.file_size AS latest_size
-      FROM public.rapport r
-      JOIN public.encadrant e ON e.id_encadrant = r.id_encadrant
-      LEFT JOIN LATERAL (
-        SELECT id_version, numero_version, date_version, fichier_path, original_filename, mime_type, file_size
-        FROM public.version_rapport vr
-        WHERE vr.id_rapport = r.id_rapport
-        ORDER BY numero_version DESC, id_version DESC
-        LIMIT 1
-      ) v ON true
-      WHERE r.id_etudiant = $1
-      ORDER BY r.updated_at DESC, r.id_rapport DESC`,
-      [etudiantId]
-    );
-
-    const ranked = await rankRapportRowsHybrid({
-      rows,
-      query: qq,
-      role: 'ETUDIANT',
+    return searchRapportsHybrid({
+      role: "ETUDIANT",
       userId: etudiantId,
+      query: qq,
       limit: safeLimit,
       offset: safeOffset,
     });
-
-    return {
-      items: ranked.rows.map(({ row }) => ({
-        id: row.id,
-        titre: row.titre,
-        type_rapport: row.type_rapport,
-        format_academique: row.format_academique,
-        resume: row.resume,
-        sujet: row.sujet,
-        mots_cles: row.mots_cles,
-        date_depot: row.date_depot,
-        updated_at: row.updated_at,
-        statut_rapport: row.statut_rapport,
-        feedback_encadrant: row.feedback_encadrant,
-        encadrant: {
-          id: row.id_encadrant,
-          nom: row.encadrant_nom,
-          prenom: row.encadrant_prenom,
-          type: row.encadrant_type,
-        },
-        latest_version: row.latest_version_id
-          ? {
-              id: row.latest_version_id,
-              numero_version: row.latest_version_num,
-              date_version: row.latest_version_date,
-              fichier_path: row.latest_file_path,
-              original_filename: row.latest_original_filename,
-              mime_type: row.latest_mime,
-              file_size: row.latest_size,
-            }
-          : null,
-        download_url: row.latest_file_path || null,
-      })),
-      total: ranked.total,
-      searchMode: ranked.searchMode,
-      ai: ranked.ai,
-    };
   }
 
   const params = [etudiantId, safeLimit, safeOffset];
@@ -329,10 +263,13 @@ async function createRapport({ etudiantId, payload, file }) {
     );
   } catch {}
 
+  const indexing = await triggerVersionIndexation(vRows[0]?.id);
+
   return {
     ...rapport,
     latest_version: vRows[0],
     download_url: relPath,
+    extraction_status: indexing?.ok ? 'ready' : (indexing ? 'failed' : 'pending'),
   };
 }
 
@@ -415,7 +352,12 @@ async function addRapportVersion({ etudiantId, rapportId, file }) {
     );
   } catch {}
 
-  return vRows[0];
+  const indexing = await triggerVersionIndexation(vRows[0]?.id);
+
+  return {
+    ...vRows[0],
+    extraction_status: indexing?.ok ? 'ready' : (indexing ? 'failed' : 'pending'),
+  };
 }
 
 /**
@@ -569,3 +511,5 @@ module.exports = {
   listMyNotifications,
   markNotificationRead,
 };
+
+
