@@ -81,12 +81,29 @@
  <input
  class="input slim"
  v-model="rapportsQuery"
- placeholder="Recherche avancée : titre, mots-clés, texte PDF, intention"
+ placeholder="Recherche IA par sujet : ex. diagnostic médical, réseau neuronal…"
  @keyup.enter="rapportsOffset=0; loadRapports()"
  />
  <button class="btn ghost" @click="rapportsOffset=0; loadRapports()">Rechercher</button>
  <button class="btn" @click="openCreateRapport">Déposer</button>
  </div>
+ </div>
+
+ <!-- Smart keyword chips -->
+ <div v-if="searchSuggestions.length" class="suggestionBar">
+   <div class="suggestionMeta">
+     <span class="suggestionLabel">Recherche IA avancée</span>
+     <span class="muted" style="font-size:11px">Recherche enrichie par le contenu et le thème du rapport</span>
+   </div>
+   <div class="suggestionChips">
+     <button
+       v-for="kw in searchSuggestions"
+       :key="kw"
+       class="chip chipBtn"
+       :class="{ active: rapportsQuery === kw }"
+       @click="applySearchSuggestion(kw)"
+     >{{ kw }}</button>
+   </div>
  </div>
 
  <div v-if="rapportsError" class="toast">{{ rapportsError }}</div>
@@ -123,7 +140,7 @@
  <div v-if="r.search?.relevance_label" class="searchMetaLine">
  <span class="searchBadge">{{ r.search.relevance_label }}</span>
  <span v-if="r.search?.scores?.final">Score: {{ Number(r.search.scores.final).toFixed(1) }}</span>
- <span v-if="r.search?.extraction_fallback">Fallback m�tadonn�es</span>
+ <span v-if="r.search?.extraction_fallback">Fallback m�tadonn�es</span>
  </div>
  </td>
  <td>
@@ -699,6 +716,9 @@
     :raw="aiFbRaw"
     :rubric="aiFbRubric"
     :language="aiFbLanguage"
+    :model="aiFbModel"
+    :extraction="aiFbExtraction"
+    :savedAt="aiFbSavedAt"
     @update:rubric="aiFbRubric = $event"
     @update:language="aiFbLanguage = $event"
     @generate="generateAiFeedback"
@@ -794,6 +814,9 @@ const aiFbError = ref("");
 const aiFbData = ref(null);
 const aiFbRaw = ref("");
 const aiFbTarget = ref(null);
+const aiFbModel = ref("");
+const aiFbExtraction = ref(null);
+const aiFbSavedAt = ref(null);
 
 const aiFbLanguage = ref("fr");
 const aiFbRubric = ref(
@@ -814,14 +837,40 @@ function openAiFeedback(r) {
   aiFbError.value = "";
   aiFbData.value = null;
   aiFbRaw.value = "";
+  aiFbModel.value = "";
+  aiFbExtraction.value = null;
+  aiFbSavedAt.value = null;
   aiFbOpen.value = true;
-  // génération immédiate (meilleur UX)
-  generateAiFeedback();
+  // Tente de charger le feedback sauvegardé en base, sinon génère
+  loadOrGenerateAiFeedback();
 }
 
 function closeAiFeedback() {
   aiFbOpen.value = false;
   aiFbLoading.value = false;
+}
+
+async function loadOrGenerateAiFeedback() {
+  if (!aiFbTarget.value) return;
+  aiFbLoading.value = true;
+  aiFbError.value = "";
+  aiFbData.value = null;
+  aiFbRaw.value = "";
+  try {
+    // Try to load saved feedback first
+    const saved = await apiGet(`/ai/feedback/rapport/${aiFbTarget.value.id}`);
+    if (saved?.feedback) {
+      aiFbData.value = saved.feedback;
+      aiFbModel.value = saved.model || "";
+      aiFbSavedAt.value = saved.savedAt || null;
+      aiFbLoading.value = false;
+      return;
+    }
+  } catch {
+    // No saved feedback — proceed to generate
+  }
+  // Generate fresh feedback
+  await generateAiFeedback();
 }
 
 async function generateAiFeedback() {
@@ -840,11 +889,44 @@ async function generateAiFeedback() {
     const out = await apiPost("/ai/feedback/rapport", payload);
     aiFbData.value = out.feedback || null;
     aiFbRaw.value = out.raw || "";
+    aiFbModel.value = out.model || "";
+    aiFbSavedAt.value = out.savedAt || null;
+    aiFbExtraction.value = out.extraction
+      ? {
+          totalPages: out.extraction.totalPages ?? out.extraction.pages ?? null,
+          extractor: out.extraction.extractor ?? out.extraction.engine ?? null,
+          limited: out.extraction.limited || false,
+          chars: out.extraction.chars || 0,
+        }
+      : null;
   } catch (e) {
     aiFbError.value = "" + (e?.message || e);
   } finally {
     aiFbLoading.value = false;
   }
+}
+
+// ---------- Search suggestions (smart keyword chips) ----------
+const searchSuggestions = ref([]);
+
+async function loadSearchSuggestions() {
+  try {
+    const data = await apiGet("/etudiant/search-suggestions");
+    searchSuggestions.value = data.suggestions || [];
+  } catch {
+    searchSuggestions.value = [];
+  }
+}
+
+function applySearchSuggestion(keyword) {
+  if (rapportsQuery.value === keyword) {
+    // Second click → clear and reload all
+    rapportsQuery.value = "";
+  } else {
+    rapportsQuery.value = keyword;
+  }
+  rapportsOffset.value = 0;
+  loadRapports();
 }
 
 const tab = ref("rapports");
@@ -1212,6 +1294,7 @@ async function loadNotifs() {
 
 async function loadAll() {
  await Promise.all([loadAnnonces(), loadRapports(), loadNotifs()]);
+ loadSearchSuggestions(); // non-blocking: chips populate after reports
 }
 
 watch(tab, (t) => {
@@ -2044,6 +2127,38 @@ watch(tab, (t) => {
 .searchBanner{margin-bottom:14px;padding:12px 14px;border:1px solid rgba(86,123,255,.2);background:rgba(86,123,255,.08);border-radius:16px;font-weight:700;color:#1f2a44}.searchSnippet{margin-top:8px;font-size:13px;line-height:1.45;color:#334155;background:rgba(148,163,184,.10);padding:8px 10px;border-radius:12px}.searchPages{margin-top:6px;font-size:12px;font-weight:700;color:#2563eb}
 .searchReason{margin-top:6px;font-size:12px;line-height:1.45;color:#475569}
 .searchMetaLine{margin-top:8px;display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:#1e3a8a}
+
+/* Smart keyword suggestion chips */
+.suggestionBar{
+  margin-bottom:14px;
+  padding:12px 16px;
+  background:rgba(255,255,255,.85);
+  border:1px solid rgba(148,163,184,.2);
+  border-radius:18px;
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+.suggestionMeta{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.suggestionLabel{
+  display:inline-flex;align-items:center;gap:5px;
+  font-size:12px;font-weight:900;
+  padding:5px 10px;border-radius:999px;
+  background:linear-gradient(135deg,#2563eb,#7c3aed);
+  color:#fff;
+}
+.suggestionChips{display:flex;flex-wrap:wrap;gap:8px}
+.chipBtn{
+  display:inline-flex;align-items:center;
+  padding:6px 14px;border-radius:999px;
+  border:1px solid rgba(37,99,235,.25);
+  background:#eff6ff;color:#1d4ed8;
+  font-size:12px;font-weight:800;
+  cursor:pointer;transition:all .15s;
+  line-height:1;
+}
+.chipBtn:hover{background:#dbeafe;border-color:rgba(37,99,235,.5);transform:translateY(-1px)}
+.chipBtn.active{background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#fff;border-color:transparent}
 .searchBadge{display:inline-flex;align-items:center;padding:4px 8px;border-radius:999px;background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.18);font-weight:800}</style>
 
 

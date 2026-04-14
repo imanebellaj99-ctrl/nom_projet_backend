@@ -194,4 +194,83 @@ router.put("/notifications/:id/read", async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// ─── GET /etudiant/search-suggestions ─────────────────────────────────────────
+// Returns smart keyword suggestions for the search bar, based on:
+//   1. The student's own reports (mots_cles + sujet + type_rapport)
+//   2. All finalized reports from the student's department (bibliothèque)
+// Returns up to 15 unique, clean keywords ordered by relevance/frequency.
+router.get("/search-suggestions", async (req, res, next) => {
+  try {
+    const etudiantId = req.user.id;
+    const pool = require("../db");
+
+    // 1. Fetch student's own rapports keywords + department
+    const { rows: studentRows } = await pool.query(
+      `SELECT r.mots_cles, r.sujet, r.type_rapport, e.departement
+       FROM public.rapport r
+       JOIN public.etudiant e ON e.id_etudiant = r.id_etudiant
+       WHERE r.id_etudiant = $1`,
+      [etudiantId]
+    );
+
+    const departement = studentRows[0]?.departement || null;
+
+    // 2. Fetch keywords from public finalized reports of the same department
+    let deptRows = [];
+    if (departement) {
+      const { rows } = await pool.query(
+        `SELECT r.mots_cles, r.sujet, r.type_rapport
+         FROM public.rapport r
+         JOIN public.etudiant e ON e.id_etudiant = r.id_etudiant
+         WHERE e.departement = $1
+           AND r.statut_rapport = 'accepte'
+         LIMIT 100`,
+        [departement]
+      );
+      deptRows = rows;
+    }
+
+    // 3. Parse and count keyword frequency
+    const freq = new Map();
+
+    function addKeyword(word) {
+      const k = String(word || "").trim();
+      if (!k || k.length < 3 || k.length > 60) return;
+      // Normalize: capitalize first letter
+      const norm = k.charAt(0).toUpperCase() + k.slice(1);
+      freq.set(norm, (freq.get(norm) || 0) + 1);
+    }
+
+    // Department as top keyword
+    if (departement) addKeyword(departement);
+
+    // Process student's own reports (weighted higher)
+    for (const row of studentRows) {
+      if (row.mots_cles) {
+        String(row.mots_cles).split(/[,;|/\n]+/).forEach(k => { addKeyword(k); addKeyword(k); }); // double weight
+      }
+      if (row.sujet) addKeyword(row.sujet);
+      if (row.type_rapport) addKeyword(row.type_rapport);
+    }
+
+    // Process department's public reports
+    for (const row of deptRows) {
+      if (row.mots_cles) {
+        String(row.mots_cles).split(/[,;|/\n]+/).forEach(k => addKeyword(k));
+      }
+      if (row.sujet) addKeyword(row.sujet);
+    }
+
+    // 4. Sort by frequency and return top 15
+    const suggestions = [...freq.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 15)
+      .map(([keyword]) => keyword);
+
+    return res.json({ suggestions, departement });
+  } catch (e) {
+    return next(e);
+  }
+});
+
 module.exports = router;
